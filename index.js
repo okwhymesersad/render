@@ -189,8 +189,17 @@ async function handleRelay(client, route) {
     for (const s of [client, upstream]) { try { if (s) s.terminate(); } catch { } }
   };
 
-  client.on('close', () => finish());
-  client.on('error', finish);
+ client.on('close', (code, reason) => {
+  console.log(
+    `[CLIENT CLOSE] code=${code} reason=${reason.toString()}`
+  );
+  finish();
+});
+
+client.on('error', error => {
+  console.error('[CLIENT ERROR]', error.message);
+  finish(error);
+});
   c = WebSocket.createWebSocketStream(client, { highWaterMark: STREAM_BUFFER });
   c.on('error', finish);
 
@@ -222,12 +231,33 @@ async function handleRelay(client, route) {
     );
 
     u = WebSocket.createWebSocketStream(upstream, { highWaterMark: STREAM_BUFFER });
-    u.on('error', finish);
-    upstream.on('error', finish);
-    upstream.on('close', () => finish());
-    upstream.on('unexpected-response', (_req, response) => {
-      finish(new Error(`Upstream rejected handshake: HTTP ${response.statusCode}`));
-    });
+    u.on('error', error => {
+  console.error('[UPSTREAM STREAM ERROR]', error.message);
+  finish(error);
+});
+
+upstream.on('open', () => {
+  console.log('[UPSTREAM OPEN] Connection established');
+});
+
+upstream.on('error', error => {
+  console.error('[UPSTREAM ERROR]', error.message);
+  finish(error);
+});
+
+upstream.on('close', (code, reason) => {
+  console.error(
+    `[UPSTREAM CLOSE] code=${code} reason=${reason.toString()}`
+  );
+  finish(new Error(`Upstream closed: ${code}`));
+});
+
+upstream.on('unexpected-response', (_req, response) => {
+  console.error(
+    `[UPSTREAM HTTP ERROR] status=${response.statusCode}`
+  );
+  finish(new Error(`Upstream rejected handshake: HTTP ${response.statusCode}`));
+});
 
     c.pipe(u);
     u.pipe(c);
